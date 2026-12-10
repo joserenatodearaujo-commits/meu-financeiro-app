@@ -1,0 +1,40 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="strict-origin-when-cross-origin"><title>Piloto Open Finance | Meu Financeiro</title><style>body{background:#f5f8f7;color:#173427;font:16px system-ui;margin:0}main{max-width:610px;margin:auto;padding:1.3rem}h1{font-size:1.65rem}button{border:0;border-radius:8px;background:#205c40;color:white;padding:.8rem 1rem;font:inherit;font-weight:650}button:disabled{opacity:.55}a{color:#205c40}iframe{border:0;width:100%;height:640px;margin-top:.75rem}iframe[hidden]{display:none}.note{background:#e4eee7;padding:.8rem;border-radius:8px;line-height:1.5}</style><main><p>MEU FINANCEIRO · PILOTO</p><h1>Conectar o Inter em modo de leitura</h1><p class="note">Na tela da Pluggy, confirme apenas se ela pedir <strong>conta, cartão e transações</strong>. Se pedir investimentos, empréstimos ou dados cadastrais, cancele. Este piloto ainda não registra despesas.</p><button id="connect" type="button">Abrir autorização da Pluggy</button> <a href="./">Abrir o Meu Financeiro</a><p id="status" role="status" aria-live="polite"></p><iframe title="Formulário isolado de autorização Pluggy" id="widget" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms" referrerpolicy="strict-origin-when-cross-origin" hidden></iframe></main><script>
+const WIDGET_DOCUMENT="\u003c!doctype html>\u003chtml lang=\"pt-BR\">\u003cmeta charset=\"utf-8\">\u003cmeta name=\"referrer\" content=\"strict-origin-when-cross-origin\">\u003ctitle>Autorização Pluggy\u003c/title>\u003cstyle>body{margin:0;font:16px system-ui;background:#f5f8f7;color:#173427}p{padding:1rem}\u003c/style>\u003cp id=\"status\">Carregando o formulário da Pluggy…\u003c/p>\u003cscript src=\"https://cdn.pluggy.ai/pluggy-connect/v2.8.2/pluggy-connect.js\">\u003c/script>\u003cscript>\n\"use strict\";\nconst parentOrigin=\"https://joserenatodearaujo-commits.github.io\";\nconst status=document.getElementById(\"status\");\nconst products=[\"ACCOUNTS\",\"CREDIT_CARDS\",\"TRANSACTIONS\"];\nlet started=false;\nfunction signal(type){parent.postMessage({type},parentOrigin)}\nwindow.addEventListener(\"message\",e=>{\n if(started||e.source!==parent||e.origin!==parentOrigin||e.data?.type!==\"mf-pluggy-token\"||typeof e.data.token!==\"string\")return;\n started=true;\n try{\n   new PluggyConnect({connectToken:e.data.token,selectedConnectorId:200,connectorIds:[200],includeSandbox:false,products,\n     onSuccess:()=>signal(\"mf-pluggy-linked\"),\n     onError:()=>{status.textContent=\"A Pluggy devolveu um erro. Nenhum lançamento foi gravado.\";signal(\"mf-pluggy-error\");}\n   }).init();\n }catch{status.textContent=\"Não consegui abrir o formulário seguro da Pluggy.\";signal(\"mf-pluggy-error\");}\n});\nif(typeof PluggyConnect===\"function\")signal(\"mf-pluggy-ready\");else signal(\"mf-pluggy-error\");\n\u003c/script>";
+"use strict";
+const endpoint="https://cvrshlwutczmeyqotqbw.supabase.co/functions/v1/pluggy-piloto-consentimento";
+const publicKey="sb_publishable_UOifhMzHXF1rDMQOJRpSKA_L6aXE--f";
+const products=["ACCOUNTS","CREDIT_CARDS","TRANSACTIONS"];
+const btn=document.getElementById("connect"),status=document.getElementById("status"),frame=document.getElementById("widget");
+const statusText=t=>{status.textContent=t};
+let connectToken,timeout;
+function fail(message){clearTimeout(timeout);connectToken=undefined;frame.hidden=true;statusText(message);btn.disabled=false}
+window.addEventListener("message",e=>{
+ if(e.source!==frame.contentWindow||e.origin!=="null")return;
+ if(e.data?.type==="mf-pluggy-ready"&&connectToken){const t=connectToken; connectToken=undefined; clearTimeout(timeout); frame.contentWindow.postMessage({type:"mf-pluggy-token",token:t},"*"); return}
+ if(e.data?.type==="mf-pluggy-error"){fail("A Pluggy não abriu a conexão restrita. Não use a autorização antiga.");return}
+ if(e.data?.type==="mf-pluggy-linked"){clearTimeout(timeout);frame.hidden=true;statusText("A Pluggy informou que o vínculo foi concluído. Nenhum lançamento ainda foi importado.");btn.disabled=true}
+});
+btn.addEventListener("click",async()=>{
+ btn.disabled=true;
+ let session;
+ try{session=JSON.parse(localStorage.getItem("meufin-auth-session-v1")||"null")}catch{}
+ if(!session?.access_token||Number(session.expires_at)<=Date.now()/1000+15){fail("Abra o Meu Financeiro no mesmo navegador, entre com Google e volte a esta tela.");return}
+ statusText("Preparando o acesso de leitura…");
+ try {
+   const res=await fetch(endpoint,{method:"POST",headers:{Authorization:"Bearer "+session.access_token,apikey:publicKey,"Content-Type":"application/json"},body:"{}",cache:"no-store",signal:AbortSignal.timeout(28000)});
+   if(!res.ok){
+      if(res.status===401)throw Error("A sessão do Meu Financeiro não está válida. Abra o app neste navegador e entre com Google.");
+      if(res.status===403)throw Error("Este piloto só pode ser aberto pela conta autorizada do Meu Financeiro.");
+      throw Error("Não consegui obter a autorização de teste. Código "+res.status+".");
+   }
+   const cfg=await res.json();
+   if(cfg.selectedConnectorId!==200||cfg.includeSandbox!==false||JSON.stringify(cfg.products)!==JSON.stringify(products)||typeof cfg.connectToken!=="string")throw Error("A configuração recebida não pede somente os dados combinados.");
+   connectToken=cfg.connectToken;
+   statusText("Na tela da Pluggy, confira as permissões antes de autorizar.");
+   frame.hidden=false;
+   frame.srcdoc=WIDGET_DOCUMENT;
+   timeout=setTimeout(()=>fail("O formulário não carregou. Tente novamente."),20000);
+ }catch(e){fail(e?.message||"Não foi possível preparar o piloto.")}
+});
+
+</script></html>
